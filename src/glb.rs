@@ -172,8 +172,9 @@ const FLOOR_COPIES: i32 = 4;
 ///   where it has one: after so many frames it is back where it began), or
 ///   `frames` and `step` (a flame: its image and the `frames - 1` after it follow one another, each shown for
 ///   `step` frames).
-/// - node `floor`: the floor map's copies `floor_I_J`, one period apart.
-/// - the scene's extras: `floor_period` (m); `drum: "model"`: the sky node is the stage's model, not a drum of
+/// - node `floor`: the floor map's copies `floor_I_J`, one period apart, where the game has the map
+///   ([`crate::floor::GAME_SHIFT`]).
+/// - the scene's extras: `floor_period` (m); `floor_shading` (`floor::shading`); `drum: "model"`: the sky node is the stage's model, not a drum of
 ///   panels. The game keeps it centred on the fighters' midpoint (x, z) and draws it after the floor without
 ///   depth, far faces first. `drum_cull: true`: back faces are not drawn. The game culls by the winding on the
 ///   screen (NCLIP: it draws a face whose vertices run clockwise there); here the triangles are wound as glTF has
@@ -187,6 +188,7 @@ pub fn write_game(
     title: &str,
     layers: &[Layer],
     floor: &Floor,
+    shading: &Value,
     sky: Option<&(Vec<u8>, Value)>,
 ) -> Result<Vec<u8>> {
     let mut w = Writer::default();
@@ -246,7 +248,7 @@ pub fn write_game(
         bail!("the stage model has nothing to draw");
     }
     let floor = primitive(&mut w, floor_image, &floor.group, floor.group.pos.clone(), false)?;
-    let mut extras = json!({"floor_period": [FLOOR_PERIOD, FLOOR_PERIOD], "drum": "model", "drum_cull": true, "background_rgb": [0, 0, 0]});
+    let mut extras = json!({"floor_period": [FLOOR_PERIOD, FLOOR_PERIOD], "drum": "model", "drum_cull": true, "background_rgb": [0, 0, 0], "floor_shading": shading});
     if let Some((png, placement)) = sky {
         let mut placement = placement.clone();
         placement["image"] = images.len().into();
@@ -258,7 +260,9 @@ pub fn write_game(
     for j in -FLOOR_COPIES..=FLOOR_COPIES {
         for i in -FLOOR_COPIES..=FLOOR_COPIES {
             copies.push(nodes.len());
-            let at = [f64::from(i) * FLOOR_PERIOD, 0.0, f64::from(j) * FLOOR_PERIOD];
+            // (glTF's z is the game's -z)
+            let [sx, sz] = crate::floor::GAME_SHIFT.map(|s| f64::from(s) * crate::SCALE);
+            let at = [f64::from(i) * FLOOR_PERIOD + sx, 0.0, f64::from(j) * FLOOR_PERIOD - sz];
             nodes.push(json!({"name": format!("floor_{i}_{j}"), "mesh": 1, "translation": at}));
         }
     }

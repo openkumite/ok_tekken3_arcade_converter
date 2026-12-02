@@ -29,7 +29,7 @@ use ok_converter_common::io::{Ctx, Vfs};
 use serde_json::{Value, json};
 
 /// The pack's layout and contents; another one is converted again.
-pub const FORMAT: i64 = 5;
+pub const FORMAT: i64 = 6;
 /// What a pack's manifest names it.
 pub const KIND: &str = "t3arcade";
 /// The folder of the pack's files the game reads as they are (as the other packs').
@@ -117,7 +117,10 @@ pub fn stages(roms: &dyn RomSet, each: &mut dyn FnMut(Value, Vec<u8>, Vec<u8>) -
                 "sky": sky.as_ref().map(|s| &s.1),
             });
             let layers = objects::layers(i, stage, &program.files)?;
-            let game = glb::write_game(i, title, &layers, &floor, sky.as_ref())?;
+            // (the hidden arena: its stage's light, as its floor)
+            let [mode, shade] = program.floor_lights.get(i).copied().context("a floor's light")?;
+            let game =
+                glb::write_game(i, title, &layers, &floor, &floor::shading(mode, shade, &program.fade), sky.as_ref())?;
             Ok::<_, anyhow::Error>((entry, glb::write(&name, &st, &floor)?, game))
         })()
         .with_context(|| name.clone())?;
