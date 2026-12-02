@@ -279,6 +279,8 @@ pub struct Program {
     pub floor_lights: Vec<[i16; 2]>,
     pub fade: Vec<u8>,
     pub skies: Vec<Sky>,
+    /// the helicopter after a K.O., each of the four ways
+    pub flights: Vec<crate::objects::Flight>,
 }
 
 /// The stages of one program ROM (both halves interleaved) and the banked data region.
@@ -295,7 +297,8 @@ fn program_in(name: &'static str, bank: &[u8], prog: &[u8]) -> Result<Program> {
     let words: Vec<u32> = exe.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
     let files = stages_in(&exe, &words, bank, prog)?;
     let (floors, floor_lights) = floor_tables_in(&exe, &words)?;
-    Ok(Program { name, files, floors, floor_lights, fade: fade_in(&exe)?, skies: sky::parse_tables(&exe)? })
+    let flights = crate::objects::flights(&exe)?;
+    Ok(Program { name, files, floors, floor_lights, fade: fade_in(&exe)?, skies: sky::parse_tables(&exe)?, flights })
 }
 
 /// The stages read through the first program ROM pair of the set that has its tables. Every pair of

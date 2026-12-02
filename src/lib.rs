@@ -8,6 +8,7 @@
 pub mod atlas;
 pub mod floor;
 pub mod glb;
+pub mod mips;
 pub mod model;
 pub mod objects;
 pub mod pack;

@@ -29,7 +29,7 @@ addresses). The other files of the set are not read.
 A pack:
 
 ```text
-manifest.json                {"pack": "t3arcade", "format": 7, "source": {"program": ...}, "stages": [...]}
+manifest.json                {"pack": "t3arcade", "format": 8, "source": {"program": ...}, "stages": [...]}
 stages/stage_NN.glb          each stage as a plain glb (a "backdrop" node and a "floor" node): to look at
 assets/arcade/stage_NN.glb   the same stage laid out as OpenKumite's stages: what the game reads
 ```
@@ -47,10 +47,13 @@ would be in the stages' order. It is converted as `hidden` (`stages/hidden.glb`,
 tile, by look) and no sky: the program has neither for it.
 
 The game's glb also has what moves on a stage (`src/objects.rs`), each as primitives of the model with `extras`:
-the torches' flame of the seventh and the thirteenth stage (`frames`, `step`: 16 pictures, 4 frames each), the
-carousel of the fourth (`spin`: a pivot, an axis, radians a frame, and the frames after which it is set back) and the helicopter of the twelfth (its rotors
-`spin`; it hovers where a round starts it: its flights are not worked out). Six cells of the first and the sixth
-stage that the game never draws are left out of it.
+the torches' flame of the seventh and the thirteenth stage (`frames`, `step`: 16 pictures, 4 frames each) and the
+carousel of the fourth (`spin`: a pivot, an axis, radians a frame, and the frames after which it is set back). The
+twelfth stage's helicopter, which the game shows only once a round is over, is under a node `objects`: a node
+`ko_flight_K` for each of the game's four ways K after the round (hover, or one of three flights round and below
+the ring), its body with a child `ko_flight_K_rotor`, their keys (an animation each, a key a frame of 1/60 s, a
+minute) from the game's own routines run on the program. Six cells of the first and the sixth stage that the game
+never draws are left out of it.
 
 The game's glb has the stage's model as the arcade game places it (one model unit is 10 world units, its height
 scaled by 0.95, 5 cm under the floor), its triangles counter-clockwise seen from the front (`drum_cull` in the
