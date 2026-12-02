@@ -11,7 +11,7 @@
 //! `{u32 tpage << 16 | v << 8 | u, u32 clut << 16}` entries, of which entries 0..99 are the floor's 10 x 10 map.
 
 use crate::sky::{self, Sky};
-use crate::{bytes, floor, u32_at};
+use crate::{bytes, floor, u16_at, u32_at};
 use anyhow::{Context, Result, bail};
 use ok_converter_common::io::Vfs;
 use std::cell::RefCell;
@@ -242,30 +242,42 @@ const TIM: u32 = 0x10;
 /// The 100 `(w0, w1)` entries of a stage's floor map.
 pub type FloorTable = Vec<(u32, u32)>;
 
-/// The floor tables of the 13 stages.
-fn floor_tables_in(exe: &[u8], words: &[u32]) -> Result<Vec<FloorTable>> {
+/// The floor tables of the 13 stages, and each one's light: s16 mode and s16 shade at +0xFA4 (read by 0x801A6C30
+/// and 0x801AA424, `floor::shading`).
+fn floor_tables_in(exe: &[u8], words: &[u32]) -> Result<(Vec<FloorTable>, Vec<[i16; 2]>)> {
     let in_exe = |p: u32| p.checked_sub(EXE_BASE).is_some_and(|o| (o as usize) < exe.len());
     let table = words
         .windows(26)
         .find(|t| t.as_chunks::<2>().0.iter().enumerate().all(|(k, &[i, p])| i as usize == k && in_exe(p)))
         .context("no table of the stages' floors in the main program")?;
-    let mut tables = Vec::new();
+    let (mut tables, mut lights) = (Vec::new(), Vec::new());
     for ptr in table.iter().skip(1).step_by(2) {
         let o = u64::from(ptr - EXE_BASE) + 4;
         let entry = |j: u64| -> Result<(u32, u32)> {
             Ok((u32_at(exe, o + 8 * j, "a floor table")?, u32_at(exe, o + 8 * j + 4, "a floor table")?))
         };
         tables.push((0..floor::CELLS as u64).map(entry).collect::<Result<_>>()?);
+        let light = |k: u64| Ok::<_, anyhow::Error>(u16_at(exe, o - 4 + 0xFA4 + k, "a floor's light")? as i16);
+        lights.push([light(0)?, light(2)?]);
     }
-    Ok(tables)
+    Ok((tables, lights))
 }
 
-/// What is read through one program ROM pair: the stages' files, and each of the 13 stages' floor table and sky.
+/// The floor's fade (0x80174B5C, read by 0x801A941C): the 1024 bytes that rise from 0 to 127.
+fn fade_in(exe: &[u8]) -> Result<Vec<u8>> {
+    let rises = |w: &[u8]| w[0] == 0 && w[512] > 0 && w[1023] == 127 && w.windows(2).all(|p| p[0] <= p[1]);
+    exe.windows(1024).find(|w| rises(w)).map(<[u8]>::to_vec).context("no floor fade table in the main program")
+}
+
+/// What is read through one program ROM pair: the stages' files, and each of the 13 stages' floor table, its light
+/// (mode, shade) and sky; the floors' fade.
 pub struct Program {
     /// the pair's name
     pub name: &'static str,
     pub files: Files,
     pub floors: Vec<FloorTable>,
+    pub floor_lights: Vec<[i16; 2]>,
+    pub fade: Vec<u8>,
     pub skies: Vec<Sky>,
 }
 
@@ -282,7 +294,8 @@ fn program_in(name: &'static str, bank: &[u8], prog: &[u8]) -> Result<Program> {
     let exe = lz_decompress(prog, src)?;
     let words: Vec<u32> = exe.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
     let files = stages_in(&exe, &words, bank, prog)?;
-    Ok(Program { name, files, floors: floor_tables_in(&exe, &words)?, skies: sky::parse_tables(&exe)? })
+    let (floors, floor_lights) = floor_tables_in(&exe, &words)?;
+    Ok(Program { name, files, floors, floor_lights, fade: fade_in(&exe)?, skies: sky::parse_tables(&exe)? })
 }
 
 /// The stages read through the first program ROM pair of the set that has its tables. Every pair of

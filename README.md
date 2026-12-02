@@ -29,7 +29,7 @@ addresses). The other files of the set are not read.
 A pack:
 
 ```text
-manifest.json                {"pack": "t3arcade", "format": 5, "source": {"program": ...}, "stages": [...]}
+manifest.json                {"pack": "t3arcade", "format": 6, "source": {"program": ...}, "stages": [...]}
 stages/stage_NN.glb          each stage as a plain glb (a "backdrop" node and a "floor" node): to look at
 assets/arcade/stage_NN.glb   the same stage laid out as OpenKumite's stages: what the game reads
 ```
@@ -55,7 +55,10 @@ stage that the game never draws are left out of it.
 The game's glb has the stage's model as the arcade game places it (one model unit is 10 world units, its height
 scaled by 0.95, 5 cm under the floor), its triangles counter-clockwise seen from the front (`drum_cull` in the
 scene's extras: the game does not draw back faces), and the sky as an image named `sky` that no mesh uses: the
-panorama of a full turn, described by `sky` in the scene's extras (`src/sky.rs`).
+panorama of a full turn, described by `sky` in the scene's extras (`src/sky.rs`). Its floor is laid where the game
+has it, and `floor_shading` in the scene's extras says how the game colours the floor's vertices each frame: a
+spotlight on each fighter, one on their midpoint, or the far floor's fade, by the stage's floor table
+(`src/floor.rs`).
 
 ## The developer tool, `t3_arcade`
 
@@ -72,7 +75,7 @@ documentation says what it reads:
 
 - `roms`: the data ROMs interleaved into one region; the program, unpacked (LZ), its file table (each stage's
   archive: twelve in the data ROMs, the eighth stage's in the program ROM, its textures LZ-packed) and its floor
-  tables.
+  tables and their light, the floors' fade.
 - `tim`: the textures (TIM) in the PlayStation's video memory layout.
 - `model`: a stage's model, a 16 x 16 grid of cells of faces.
 - `stage`, `atlas`: the faces grouped by texture, the textures cut into one atlas (tiled textures apart).

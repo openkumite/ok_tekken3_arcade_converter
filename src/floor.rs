@@ -2,7 +2,9 @@
 //!
 //! Entries 0..99 of a stage's floor table (`roms`) form a 10 x 10 map of 64 x 64-texel tiles; each cell is 2500
 //! world units square, col = ((x + 1250) / 2500) mod 10, row = 9 - ((z + 1250) / 2500) mod 10, and the pattern
-//! repeats for ever. Here: one period of it, 25 m square, centred.
+//! repeats for ever. Here: one period of it, 25 m square, centred. The game draws the tile from (i, j) to (i + 1,
+//! j + 1) (in tiles) with col (i + 5) mod 10 and row (4 - j) mod 10 (0x801AA9C0: the 10 x 10 round the fighters'
+//! midpoint snapped to whole tiles), the map [`GAME_SHIFT`] off this one.
 
 use crate::glb::Group;
 use crate::tim::{Vram, page_origin, rgba15};
@@ -17,6 +19,22 @@ pub const CELLS: usize = (N * N) as usize;
 /// The side of the exported floor, in metres.
 pub const SIZE_M: f64 = (CELL * N) as f64 * SCALE;
 const TILE: usize = 64;
+/// Where the game has this floor's map (x, z, world units): the tile here round (5, 5) (col 5, row 4) is from
+/// (0, 0) to (1, 1) there.
+pub const GAME_SHIFT: [i32; 2] = [CELL / 2 - 5 * CELL, CELL / 2 - 5 * CELL];
+
+/// The floor's vertex colours (the game glb's scene extras `floor_shading`, read as ok_tekken3_converter's): each
+/// frame the game colours the 11 x 11 vertices of a grid of [`CELL`] tiles round the fighters' midpoint snapped to
+/// whole tiles (0x801AA9C0, 0x801A941C), 128 = as drawn. The floor table's `mode` 1: min(254, 0x0F200000 / d1² +
+/// 0x0F200000 / d2²), d to each fighter; 2: min(0xC0, 0x7A120000 / d²) to their midpoint; 0: 128 + `fade`[min(1023,
+/// (SZ - D) x 6710 >> 16)] x `shade` / 128 (rounded toward 0), D the eye's distance to the midpoint; with True Ogre
+/// in the fight (+0x1A = 20, 0x801A6CD0) mode 0 is mode 2.
+pub fn shading(mode: i16, shade: i16, fade: &[u8]) -> serde_json::Value {
+    serde_json::json!({
+        "mode": mode, "shade": shade, "tile": CELL, "spot": [0x0F20_0000, 0x7A12_0000], "cap": 0xC0, "true_ogre_cap": 0xC0,
+        "fade": fade, "fade_depth": [10000, 10000], "round_to_zero": true,
+    })
+}
 
 /// A floor entry's (tpage, v << 8 | u, clut).
 type Key = (u32, u32, u32);

@@ -136,6 +136,25 @@ fn zip_and_folder_give_the_same_pack() {
     assert_eq!([moving("stage_03", "spin"), moving("stage_11", "spin")], [(1, 0), (2, 0)]);
     assert_eq!([moving("stage_06", "frames"), moving("stage_12", "frames")], [(1, 16), (1, 16)]);
     assert_eq!([moving("stage_00", "spin"), moving("stage_00", "frames")], [(0, 0), (0, 0)]);
+    // the floor's light by stage (mode, shade; MAME's tekken3: stage 9's midpoint and stage 6's fighters' spotlights
+    // traced at 0x801ABD10 / 0x801AB23C, stage 4's fade at 0x801A9B80), its fade, and the floor where the game has it
+    let light = |stage: &str| {
+        let glb = &first[&format!("assets/arcade/{stage}.glb")];
+        let n = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let j: Value = serde_json::from_slice(&glb[20..20 + n]).unwrap();
+        let s = j["scenes"][0]["extras"]["floor_shading"].clone();
+        assert_eq!(
+            (&s["tile"], &s["fade"][1023], &s["fade"].as_array().unwrap().len()),
+            (&2500.into(), &127.into(), &1024)
+        );
+        assert_eq!(j["nodes"][2]["translation"], serde_json::json!([-111.25, 0.0, -88.75]), "{stage}: floor_-4_-4");
+        (s["mode"].as_i64().unwrap(), s["shade"].as_i64().unwrap())
+    };
+    let lights: Vec<_> = (0..13).map(|i| light(&format!("stage_{i:02}"))).collect();
+    let modes = [0, 0, 0, 2, 0, 0, 1, 0, 2, 2, 0, 0, 1];
+    let shades = [-51, -64, -76, -51, -51, -57, -51, -70, -51, -51, -51, -25, -51];
+    assert_eq!(lights, modes.into_iter().zip(shades).collect::<Vec<_>>());
+    assert_eq!(light("hidden"), lights[7]);
     let manifest: Value = serde_json::from_slice(&first["manifest.json"]).unwrap();
     let stages = manifest["stages"].as_array().unwrap();
     assert_eq!(stages.len(), 14);
