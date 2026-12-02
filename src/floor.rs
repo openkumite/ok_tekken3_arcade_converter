@@ -104,6 +104,7 @@ pub fn build_floor(vram: &Vram, entries: &[(u32, u32)]) -> Result<Floor> {
                 g.uv.push(uv);
                 g.nrm.push([0.0, 1.0, 0.0]);
                 g.col.push([1.0; 3]);
+                g.game_col.push([1.0; 3]);
             }
         }
     }

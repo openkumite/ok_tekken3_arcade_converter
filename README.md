@@ -29,7 +29,7 @@ addresses). The other files of the set are not read.
 A pack:
 
 ```text
-manifest.json                {"pack": "t3arcade", "format": 6, "source": {"program": ...}, "stages": [...]}
+manifest.json                {"pack": "t3arcade", "format": 7, "source": {"program": ...}, "stages": [...]}
 stages/stage_NN.glb          each stage as a plain glb (a "backdrop" node and a "floor" node): to look at
 assets/arcade/stage_NN.glb   the same stage laid out as OpenKumite's stages: what the game reads
 ```

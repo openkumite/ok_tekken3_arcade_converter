@@ -185,13 +185,13 @@ pub fn build(vram: Vram, verts: &[[i16; 3]], faces: &[Face], flame: Option<[i32;
             continue; // a polygon of no area: the PlayStation draws nothing
         }
         let nrm = nrm.map(|c| c / len);
-        let cols: Vec<[f64; 3]> = match &f.col {
-            Some(c) if !(raw && f.tex.is_some()) => {
-                let full = if f.tex.is_some() { 128.0 } else { 255.0 };
-                c.iter().map(|c| c.map(|ch| (f64::from(ch) / full).min(1.0))).collect()
-            }
-            _ => vec![[1.0; 3]; n],
+        let full = if f.tex.is_some() { 128.0 } else { 255.0 };
+        let lit: Vec<[f64; 3]> = match &f.col {
+            Some(c) => c.iter().map(|c| c.map(|ch| (f64::from(ch) / full).min(1.0))).collect(),
+            None => vec![[1.0; 3]; n],
         };
+        // (the Python tool's: a pre-lit textured face white)
+        let cols = if raw && f.tex.is_some() { vec![[1.0; 3]; n] } else { lit.clone() };
         let uv_in = |ox: i32, oy: i32, w: f64, h: f64| -> Vec<[f64; 2]> {
             f.uv.iter().map(|&(u, v)| [(f64::from(ox + u) + 0.5) / w, (f64::from(oy + v) + 0.5) / h]).collect()
         };
@@ -245,6 +245,7 @@ pub fn build(vram: Vram, verts: &[[i16; 3]], faces: &[Face], flame: Option<[i32;
                 g.pos.push(pos[k]);
                 g.nrm.push(nrm);
                 g.col.push(cols[k]);
+                g.game_col.push(lit[k]);
                 g.uv.push(uvs[k]);
             }
         }
