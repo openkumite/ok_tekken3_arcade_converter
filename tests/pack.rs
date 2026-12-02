@@ -155,6 +155,14 @@ fn zip_and_folder_give_the_same_pack() {
     let shades = [-51, -64, -76, -51, -51, -57, -51, -70, -51, -51, -51, -25, -51];
     assert_eq!(lights, modes.into_iter().zip(shades).collect::<Vec<_>>());
     assert_eq!(light("hidden"), lights[7]);
+    // the schoolyard's ground drawn with its colours (85, 81, 75 of 128: MAME's packets 0x2C4B5155), not white
+    let (j, bin) = read_glb(&first["assets/arcade/stage_07.glb"]);
+    let colours = &j["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"];
+    let a = &j["accessors"][colours.as_u64().unwrap() as usize];
+    let f: Vec<f32> =
+        view(&j, &bin, &a["bufferView"]).as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
+    let ground = [85.0f32, 81.0, 75.0].map(|c| c / 128.0);
+    assert!(f.chunks(3).any(|c| c.iter().zip(ground).all(|(a, b)| (a - b).abs() < 1e-6)), "the ground's colour");
     let manifest: Value = serde_json::from_slice(&first["manifest.json"]).unwrap();
     let stages = manifest["stages"].as_array().unwrap();
     assert_eq!(stages.len(), 14);

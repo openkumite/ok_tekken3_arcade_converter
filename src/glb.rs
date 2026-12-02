@@ -39,6 +39,10 @@ pub struct Group {
     pub pos: Vec<[f64; 3]>,
     pub nrm: Vec<[f64; 3]>,
     pub col: Vec<[f64; 3]>,
+    /// the colours the game draws with: a pre-lit face's on every one (bit 0 of its command, a raw texture to the
+    /// Python tool, marks it pre-lit: the game builds its packet as 0x2C / 0x3C with them, scaling its texels, 128 =
+    /// 1; MAME's tekken3, the schoolyard's ground); `col` the Python tool's
+    pub game_col: Vec<[f64; 3]>,
     pub uv: Vec<[f64; 2]>,
 }
 
@@ -208,7 +212,7 @@ pub fn write_game(
     // and third corners change places
     let primitive = |w: &mut Writer, image: usize, g: &Group, pos: Vec<[f64; 3]>, flip: bool| -> Result<Value> {
         let uv = if image == white_image { vec![[0.5; 2]; pos.len()] } else { g.uv.clone() };
-        if uv.len() != pos.len() || g.col.len() != pos.len() {
+        if uv.len() != pos.len() || g.game_col.len() != pos.len() {
             bail!("a face without its texture coordinates or colours");
         }
         let corner = |i: u32| match i % 3 {
@@ -220,7 +224,7 @@ pub fn write_game(
         let view = w.view(&indices, Some(34963));
         w.accessors.push(json!({"bufferView": view, "componentType": 5125, "count": pos.len(), "type": "SCALAR"}));
         let indices = w.accessors.len() - 1;
-        let attrs = json!({"POSITION": w.accessor(&pos, true), "TEXCOORD_0": w.accessor(&uv, false), "COLOR_0": w.accessor(&g.col, false)});
+        let attrs = json!({"POSITION": w.accessor(&pos, true), "TEXCOORD_0": w.accessor(&uv, false), "COLOR_0": w.accessor(&g.game_col, false)});
         Ok(json!({"attributes": attrs, "indices": indices, "material": image, "mode": 4}))
     };
     let y_scale = GAME_SCALE * if stage == 3 { GAME_Y_SCALE_STAGE_3 } else { GAME_Y_SCALE };
