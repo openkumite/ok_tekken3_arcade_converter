@@ -7,9 +7,9 @@
 //! as the game places it.
 
 use crate::floor::Floor;
-use crate::objects::Layer;
+use crate::objects::{Flight, Layer};
 use crate::stage::Built;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
 /// Stage model units to world units in the plain glb: the Python tool's measure, kept so that the glb stays the
@@ -67,9 +67,14 @@ impl Writer {
     }
 
     fn accessor<const N: usize>(&mut self, vals: &[[f64; N]], bounds: bool) -> usize {
+        self.accessor_in(vals, bounds, Some(34962))
+    }
+
+    /// `target`: the buffer view's (none for an animation's keys).
+    fn accessor_in<const N: usize>(&mut self, vals: &[[f64; N]], bounds: bool, target: Option<u32>) -> usize {
         let data: Vec<u8> = vals.iter().flatten().flat_map(|&c| (c as f32).to_le_bytes()).collect();
-        let view = self.view(&data, Some(34962));
-        let ty = if N == 3 { "VEC3" } else { "VEC2" };
+        let view = self.view(&data, target);
+        let ty = ["SCALAR", "VEC2", "VEC3", "VEC4"][N.clamp(1, 4) - 1];
         let mut acc = json!({"bufferView": view, "componentType": 5126, "count": vals.len(), "type": ty});
         if bounds {
             let fold =
@@ -194,11 +199,13 @@ pub fn write_game(
     floor: &Floor,
     shading: &Value,
     sky: Option<&(Vec<u8>, Value)>,
+    heli: Option<(&[Built; 2], &[Flight])>,
 ) -> Result<Vec<u8>> {
     let mut w = Writer::default();
     let (mut images, mut textures) = (Vec::new(), Vec::new());
     let white = crate::atlas::png(1, 1, &[255; 4])?;
-    let pngs = layers.iter().flat_map(|l| &l.built.images).map(|(n, p)| (n.as_str(), p));
+    let builts: Vec<&Built> = layers.iter().map(|l| &l.built).chain(heli.iter().flat_map(|h| h.0)).collect();
+    let pngs = builts.iter().flat_map(|b| &b.images).map(|(n, p)| (n.as_str(), p));
     let pngs = pngs.chain([("floor", &floor.png), ("white", &white)]);
     for (i, (iname, png)) in pngs.enumerate() {
         images.push(json!({"bufferView": w.view(png, None), "mimeType": "image/png", "name": iname}));
@@ -206,7 +213,7 @@ pub fn write_game(
         let pbr = json!({"baseColorTexture": {"index": i}, "metallicFactor": 0.0, "roughnessFactor": 1.0});
         w.materials.push(json!({"name": iname, "doubleSided": true, "alphaMode": "MASK", "alphaCutoff": 0.5, "pbrMetallicRoughness": pbr}));
     }
-    let floor_image = layers.iter().map(|l| l.built.images.len()).sum::<usize>();
+    let floor_image = builts.iter().map(|b| b.images.len()).sum::<usize>();
     let white_image = floor_image + 1;
     // `flip`: the model's triangles are wound clockwise seen from the front (the PlayStation's way); their second
     // and third corners change places
@@ -234,8 +241,7 @@ pub fn write_game(
         for (m, g) in l.built.groups.iter().filter(|(m, _)| !m.semi) {
             let image = m.tex.map_or(white_image, |t| first_image + t);
             let mut p = primitive(&mut w, image, g, g.pos.iter().map(place).collect(), true)?;
-            // shortcut: the turn's axis is kept as it is under the model's Y scale (right for an upright axis, a
-            // little off for the tilted helicopter's rotors); upgrade: the Y scale as a node's, the turn inside it
+            // (the turn's axis is kept as it is under the model's Y scale: the carousel's is upright)
             if let Some(s) = &l.spin {
                 p["extras"] = json!({"spin": {"pivot": place(&s.pivot), "axis": s.axis, "rate": s.rate}});
                 if let Some(period) = s.period {
@@ -271,12 +277,57 @@ pub fn write_game(
         }
     }
     nodes[1]["children"] = json!(copies);
-    let gltf = json!({
+    let (mut roots, mut meshes) = (
+        vec![0, 1],
+        vec![json!({"name": "sky", "primitives": model}), json!({"name": "floor", "primitives": [floor]})],
+    );
+    let mut animations = Vec::new();
+    if let Some((parts, ways)) = heli {
+        // the helicopter after a K.O.: node `objects`, a child `ko_flight_K` for each of the game's ways K, its
+        // body (in metres, scaled as the model) with its keys a frame of 1/60 s each, its rotor a child of it
+        for (k, b) in parts.iter().enumerate() {
+            let mut prims = Vec::new();
+            for (m, g) in b.groups.iter().filter(|(m, _)| !m.semi) {
+                prims.push(primitive(&mut w, m.tex.map_or(white_image, |t| first_image + t), g, g.pos.clone(), true)?);
+            }
+            first_image += b.images.len();
+            meshes.push(json!({"name": if k == 0 { "helicopter" } else { "rotor" }, "primitives": prims}));
+        }
+        let frames = ways.first().map_or(0, |f| f.at.len());
+        let times: Vec<[f64; 1]> = (0..frames).map(|n| [n as f64 / 60.0]).collect();
+        let input = w.accessor_in(&times, true, None);
+        let quat = |m: [[f64; 3]; 3]| crate::objects::quaternion(&m);
+        roots.push(nodes.len());
+        let objects = nodes.len();
+        nodes.push(json!({"name": "objects", "children": []}));
+        for (k, f) in ways.iter().enumerate() {
+            let at: Vec<[f64; 3]> =
+                f.at.iter().map(|a| place(&crate::objects::point(a[0].into(), a[1].into(), a[2].into()))).collect();
+            let turn: Vec<[f64; 4]> = f.turn.iter().map(|t| quat(crate::objects::turned(*t))).collect();
+            let rotor: Vec<[f64; 4]> = f.rotor.iter().map(|r| quat(crate::objects::turned([0, *r, 0]))).collect();
+            let [x, y, z] = crate::objects::ROTOR_AT;
+            let (body, rotor_node) = (nodes.len(), nodes.len() + 1);
+            nodes.push(json!({"name": format!("ko_flight_{k}"), "mesh": meshes.len() - 2, "scale": [GAME_SCALE, GAME_SCALE, GAME_SCALE], "children": [rotor_node]}));
+            nodes.push(json!({"name": format!("ko_flight_{k}_rotor"), "mesh": meshes.len() - 1, "translation": crate::objects::point(x, y, z)}));
+            let keys = [
+                (body, "translation", w.accessor_in(&at, false, None)),
+                (body, "rotation", w.accessor_in(&turn, false, None)),
+                (rotor_node, "rotation", w.accessor_in(&rotor, false, None)),
+            ];
+            animations.push(json!({
+                "name": format!("ko_flight_{k}"),
+                "samplers": keys.iter().map(|(_, _, out)| json!({"input": input, "output": out})).collect::<Vec<_>>(),
+                "channels": keys.iter().enumerate().map(|(s, (node, path, _))| json!({"sampler": s, "target": {"node": node, "path": path}})).collect::<Vec<_>>(),
+            }));
+            nodes[objects]["children"].as_array_mut().context("the objects' node")?.push(body.into());
+        }
+    }
+    let mut gltf = json!({
         "asset": {"version": "2.0", "generator": env!("CARGO_PKG_NAME")},
         "scene": 0,
-        "scenes": [{"name": title, "nodes": [0, 1], "extras": extras}],
+        "scenes": [{"name": title, "nodes": roots, "extras": extras}],
         "nodes": nodes,
-        "meshes": [{"name": "sky", "primitives": model}, {"name": "floor", "primitives": [floor]}],
+        "meshes": meshes,
         "materials": w.materials,
         "textures": textures,
         "images": images,
@@ -288,6 +339,9 @@ pub fn write_game(
         "bufferViews": w.views,
         "buffers": [{"byteLength": w.bin.len()}],
     });
+    if !animations.is_empty() {
+        gltf["animations"] = animations.into();
+    }
     container(&gltf, w.bin)
 }
 

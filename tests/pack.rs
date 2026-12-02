@@ -93,7 +93,7 @@ fn zip_and_folder_give_the_same_pack() {
         let (nodes, scene) = (j["nodes"].as_array().unwrap(), &j["scenes"][0]);
         assert_eq!(
             (nodes[0]["name"].as_str(), nodes[1]["name"].as_str(), nodes.len()),
-            (Some("sky"), Some("floor"), 2 + 81),
+            (Some("sky"), Some("floor"), 2 + 81 + if path.ends_with("stage_11.glb") { 1 + 4 * 2 } else { 0 }),
             "{path}"
         );
         let extras = &scene["extras"];
@@ -123,7 +123,8 @@ fn zip_and_folder_give_the_same_pack() {
             );
         }
     }
-    // what moves: the carousel, the helicopter's two rotors, the flames of two stages (16 pictures each)
+    // what moves: the carousel, the flames of two stages (16 pictures each); the helicopter: `objects`, its four ways
+    // with their rotors
     let moving = |stage: &str, key: &str| {
         let glb = &first[&format!("assets/arcade/{stage}.glb")];
         let n = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
@@ -133,7 +134,7 @@ fn zip_and_folder_give_the_same_pack() {
         let prims = j["meshes"][0]["primitives"].as_array().unwrap().iter();
         (prims.filter(|p| !p["extras"][key].is_null()).count(), flames.count())
     };
-    assert_eq!([moving("stage_03", "spin"), moving("stage_11", "spin")], [(1, 0), (2, 0)]);
+    assert_eq!([moving("stage_03", "spin"), moving("stage_11", "spin")], [(1, 0), (0, 0)]);
     assert_eq!([moving("stage_06", "frames"), moving("stage_12", "frames")], [(1, 16), (1, 16)]);
     assert_eq!([moving("stage_00", "spin"), moving("stage_00", "frames")], [(0, 0), (0, 0)]);
     // the floor's light by stage (mode, shade; MAME's tekken3: stage 9's midpoint and stage 6's fighters' spotlights
@@ -373,4 +374,22 @@ fn the_skies_are_the_reference_scripts() {
         same += 1;
     }
     assert_eq!(same, 11);
+}
+
+/// The helicopter after a K.O. as MAME's tekken3 (TET2/VER.E1) shows it on the twelfth stage, the game's way 3
+/// (gp+0xB94; MAME's frames 5150 and 5330 of one session, the flight's steps 301 and 480: the game left a frame out
+/// between them): its place, turn and rotor. Every way sways alike for its first 121 frames.
+#[test]
+fn the_helicopter_flies_as_mame_shows_it() {
+    let Ok(path) = std::env::var("T3_ARCADE_ROMS") else {
+        eprintln!("T3_ARCADE_ROMS is not set: skipped");
+        return;
+    };
+    let program = ok_tekken3_arcade_converter::roms::load_program(open(&path).as_ref()).unwrap();
+    let f = &program.flights;
+    assert_eq!(f.len(), 4);
+    assert_eq!((f[3].at[300], f[3].turn[300], f[3].rotor[300]), ([0, 1381, 4200], [-188, 1842, -19], -5363));
+    assert_eq!((f[3].at[479], f[3].turn[479], f[3].rotor[479]), ([0, 2322, -2030], [-188, 1836, 32], 5600));
+    assert!(f.iter().all(|w| w.at.len() == 3600 && w.at[..121] == f[0].at[..121] && w.turn[..121] == f[0].turn[..121]));
+    assert_eq!((f[0].at[0], f[0].turn[0]), ([0, -401, 4200], [-159, 1820, -1]));
 }
